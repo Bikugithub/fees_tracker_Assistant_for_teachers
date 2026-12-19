@@ -1,0 +1,19 @@
+{
+  "name": "Teacher Tracker — Attendance, Fees & Holidays",
+  "short_name": "TeacherTracker",
+  "description": "Class 5–12 student attendance, personalized monthly fee, and holiday tracker for teachers.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0E131F",
+  "theme_color": "#0E131F",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

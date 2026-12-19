@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0E131F" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Teacher Tracker — Attendance, Monthly Fees &amp; Holidays</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
+</head>
+<body>
+  <!-- Subtle Ambient Floating Orbs -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Top Utility Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icon.svg" alt="Logo" class="brand-icon" />
+      <div class="brand-text">
+        <span class="brand-title" data-i18n="appName">Teacher Tracker</span>
+        <span class="brand-sub" data-i18n="appTagline">Attendance, Monthly Fees &amp; Holiday Workspace</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="btn-lang" class="pill-btn compact-pill" title="Switch Language">বাংলা</button>
+      <button id="btn-theme" class="icon-btn" title="Toggle Dark/Light Theme" aria-label="Toggle Theme">☀️</button>
+      <button id="btn-install" class="pill-btn accent-outline compact-pill" title="Install App">
+        <span class="btn-icon">⬇</span>
+        <span class="hide-sm" data-i18n="installApp">Install App</span>
+      </button>
+      <button id="btn-guide" class="pill-btn guide-beacon compact-pill" title="App Guide">
+        <span class="btn-icon">?</span>
+        <span class="hide-sm" data-i18n="guideBtn">Guide</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Loading Overlay -->
+  <div id="loading-screen" class="loading-screen">
+    <div class="spinner"></div>
+  </div>
+
+  <!-- AUTH VIEW -->
+  <main id="auth-view" class="auth-wrapper hidden">
+    <section class="glass-card auth-card float-in">
+      <div class="auth-header">
+        <img src="./icon.svg" alt="Teacher Tracker" class="auth-logo" />
+        <h1 id="auth-heading" data-i18n="loginTitle">Teacher Sign In</h1>
+        <p class="muted" data-i18n="appTagline">Attendance, Monthly Fees &amp; Holiday Workspace</p>
+      </div>
+
+      <form id="auth-form" class="form-stack">
+        <div id="auth-name-group" class="field hidden">
+          <label for="auth-name" data-i18n="fullName">Teacher's Name</label>
+          <input id="auth-name" type="text" autocomplete="name" placeholder="Enter teacher's full name" />
+        </div>
+
+        <div class="field">
+          <label for="auth-email" data-i18n="email">Gmail / Email Address</label>
+          <input id="auth-email" type="email" required autocomplete="email" placeholder="teacher@example.com" />
+        </div>
+
+        <div class="field">
+          <label for="auth-password" data-i18n="password">Password</label>
+          <input id="auth-password" type="password" required minlength="6" autocomplete="current-password" placeholder="Minimum 6 characters" />
+        </div>
+
+        <div id="auth-error" class="form-error hidden"></div>
+
+        <button id="auth-submit" type="submit" class="btn-primary full-width" data-i18n="signInBtn">Sign In</button>
+      </form>
+
+      <div class="auth-footer">
+        <button id="auth-toggle-mode" type="button" class="link-btn" data-i18n="switchToSignup">
+          New here? Create an account
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- DASHBOARD VIEW -->
+  <main id="app-view" class="app-container hidden">
+    <!-- Layer 1: Teacher Profile Header -->
+    <section class="glass-card profile-card float-card">
+      <div class="profile-main">
+        <div class="avatar-wrap" id="avatar-trigger" title="Edit Profile">
+          <img id="teacher-avatar" class="avatar-img hidden" alt="Teacher Photo" />
+          <div id="teacher-avatar-fallback" class="avatar-fallback">T</div>
+        </div>
+        <div class="profile-info">
+          <h2 id="teacher-name-display">Teacher Name</h2>
+          <p class="profile-area">
+            <span class="badge-dot"></span>
+            <span id="teacher-area-display" class="muted">Add your area covered</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="profile-stats">
+        <div class="stat-pill">
+          <span class="stat-value" id="stat-classes">0</span>
+          <span class="stat-label" data-i18n="classesCount">Classes</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-value" id="stat-students">0</span>
+          <span class="stat-label" data-i18n="studentsCount">Students</span>
+        </div>
+        <div class="profile-btn-group">
+          <button id="btn-edit-profile" class="pill-btn" data-i18n="editProfile">Edit Profile</button>
+          <button id="btn-signout" class="pill-btn danger-ghost" data-i18n="signOut">Sign Out</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layer 2: Dynamic Class Switcher (Class 5 to 12) -->
+    <section class="glass-card classes-bar float-card">
+      <div class="classes-bar-header">
+        <span class="section-label" data-i18n="classesTitle">Classes (5 – 12)</span>
+        <div class="class-controls">
+          <button id="btn-add-class" class="circle-btn primary" title="Add Class">+</button>
+          <button id="btn-remove-class" class="circle-btn danger hidden" title="Remove Active Class">−</button>
+        </div>
+      </div>
+      <div id="classes-list" class="classes-pills"></div>
+    </section>
+
+    <!-- Empty state when no class is selected -->
+    <section id="no-class-empty" class="glass-card empty-state hidden">
+      <div class="empty-icon">📚</div>
+      <p data-i18n="selectClassPrompt">Select or add a class above to manage attendance, fees, and holidays.</p>
+      <button id="btn-empty-add-class" class="btn-primary" data-i18n="addClass">+ Add Class</button>
+    </section>
+
+    <!-- Layer 3: Active Workspace -->
+    <div id="workspace-area" class="workspace hidden">
+      <!-- Floating Module Navigation Dock -->
+      <nav class="nav-dock glass-pill" role="tablist">
+        <button class="dock-tab active" data-tab="attendance" role="tab">
+          <span class="dock-num">1</span>
+          <span data-i18n="tabAttendance">Attendance</span>
+        </button>
+        <button class="dock-tab" data-tab="fees" role="tab">
+          <span class="dock-num">2</span>
+          <span data-i18n="tabFees">Monthly Fees</span>
+        </button>
+        <button class="dock-tab" data-tab="holidays" role="tab">
+          <span class="dock-num">3</span>
+          <span data-i18n="tabHolidays">Holidays</span>
+        </button>
+      </nav>
+
+      <!-- Area-Wise Student Filter Bar (Shared by Attendance & Monthly Fees) -->
+      <section id="area-filter-bar" class="glass-card area-filter-bar hidden">
+        <span class="section-label" data-i18n="areaCovered">Area Covered</span>
+        <div id="area-filter-pills" class="classes-pills"></div>
+      </section>
+
+      <!-- MODULE 1: Custom-Date Attendance Tracker -->
+      <section id="panel-attendance" class="glass-card module-panel active-panel">
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <h3 id="attendance-class-title">Attendance</h3>
+            <div class="filter-group">
+              <select id="att-month" class="select-input" aria-label="Month"></select>
+              <select id="att-year" class="select-input" aria-label="Year"></select>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <button id="btn-att-add-date" class="pill-btn accent-outline" data-i18n="addDate">+ Date</button>
+            <button id="btn-att-pdf" class="pill-btn" data-i18n="downloadPdf">Download PDF</button>
+            <button id="btn-att-add-student" class="btn-primary" data-i18n="addStudent">+ Student</button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table id="attendance-table" class="tracker-table"></table>
+        </div>
+        <div id="att-empty" class="inline-empty hidden" data-i18n="noStudents">No students in this class yet.</div>
+      </section>
+
+      <!-- MODULE 2: Personalized Monthly Fee Tracker -->
+      <section id="panel-fees" class="glass-card module-panel hidden">
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <h3 id="fees-class-title">Monthly Fees</h3>
+            <div class="filter-group">
+              <select id="fee-year" class="select-input" aria-label="Year"></select>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <button id="btn-fee-pdf" class="pill-btn" data-i18n="downloadPdf">Download PDF</button>
+            <button id="btn-fee-add-student" class="btn-primary" data-i18n="addStudent">+ Student</button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table id="fees-table" class="tracker-table fees-table"></table>
+        </div>
+        <div id="fee-empty" class="inline-empty hidden" data-i18n="noStudents">No students in this class yet.</div>
+      </section>
+
+      <!-- MODULE 3: 3-Section Holiday & Student Leave Tracker -->
+      <section id="panel-holidays" class="module-panel hidden">
+        <div class="holidays-header glass-card">
+          <div>
+            <h3 data-i18n="tabHolidays">Holidays</h3>
+            <p class="muted small" id="holiday-active-class-note"></p>
+          </div>
+          <button id="btn-add-holiday" class="btn-primary" data-i18n="addHoliday">+ Add Entry</button>
+        </div>
+
+        <div class="holidays-grid-3">
+          <!-- Section 1: Given by Teacher -->
+          <div class="glass-card holiday-column float-card">
+            <div class="holiday-col-head">
+              <span class="dot amber"></span>
+              <h4 data-i18n="holidayTeacher">Given by Teacher</h4>
+            </div>
+            <div id="holidays-teacher-list" class="holiday-list"></div>
+          </div>
+
+          <!-- Section 2: National & State Holidays with Instant Show All -->
+          <div class="glass-card holiday-column float-card">
+            <div class="holiday-col-head">
+              <span class="dot indigo"></span>
+              <h4 data-i18n="holidayNational">National &amp; State Holidays</h4>
+            </div>
+            <div class="state-loader-bar">
+              <select id="holiday-state-select" class="select-input state-select" aria-label="Select State"></select>
+              <select id="holiday-year-select" class="select-input year-select" aria-label="Holiday Year"></select>
+              <button id="btn-show-all-holidays" class="pill-btn accent-outline" data-i18n="showAllBtn">Show All</button>
+              <button id="btn-load-state-holidays" class="pill-btn" data-i18n="loadHolidaysBtn">Save List</button>
+            </div>
+            <div id="holidays-national-list" class="holiday-list holiday-list-full"></div>
+          </div>
+
+          <!-- Section 3: Leave Taken by Student -->
+          <div class="glass-card holiday-column float-card">
+            <div class="holiday-col-head">
+              <span class="dot coral"></span>
+              <h4 data-i18n="holidayStudentLeave">Leave Taken by Student</h4>
+            </div>
+            <div id="holidays-student-list" class="holiday-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- MODAL: Edit Profile -->
+  <div id="modal-profile" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="editProfile">Edit Profile</h3>
+        <button class="icon-close" data-close-modal="modal-profile">✕</button>
+      </div>
+      <form id="form-profile" class="form-stack">
+        <div class="field">
+          <label for="profile-photo-input" data-i18n="uploadPhoto">Upload Photo</label>
+          <input id="profile-photo-input" type="file" accept="image/*" />
+        </div>
+        <div class="field">
+          <label for="profile-name-input" data-i18n="fullName">Teacher's Name</label>
+          <input id="profile-name-input" type="text" required placeholder="Enter teacher's full name" />
+        </div>
+        <div class="field">
+          <label for="profile-area-input" data-i18n="areaCovered">Area Covered</label>
+          <input id="profile-area-input" type="text" placeholder="e.g., North Zone, South Zone, Central" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" data-close-modal="modal-profile" data-i18n="cancel">Cancel</button>
+          <button type="submit" class="btn-primary" data-i18n="saveProfile">Save Profile</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add Class (5 to 12) -->
+  <div id="modal-class" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="addClass">+ Add Class</h3>
+        <button class="icon-close" data-close-modal="modal-class">✕</button>
+      </div>
+      <form id="form-class" class="form-stack">
+        <div class="field">
+          <label for="class-number-input" data-i18n="classNumber">Class (5 to 12)</label>
+          <select id="class-number-input" class="select-input full-width">
+            <option value="5">Class 5</option>
+            <option value="6">Class 6</option>
+            <option value="7">Class 7</option>
+            <option value="8">Class 8</option>
+            <option value="9">Class 9</option>
+            <option value="10" selected>Class 10</option>
+            <option value="11">Class 11</option>
+            <option value="12">Class 12</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="class-label-input" data-i18n="classLabel">Batch / Label (Optional)</label>
+          <input id="class-label-input" type="text" placeholder="e.g., Class 10 or Class 10 - Batch A" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" data-close-modal="modal-class" data-i18n="cancel">Cancel</button>
+          <button type="submit" class="btn-primary" data-i18n="save">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add Student (with Area) -->
+  <div id="modal-student" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="addStudent">+ Student</h3>
+        <button class="icon-close" data-close-modal="modal-student">✕</button>
+      </div>
+      <form id="form-student" class="form-stack">
+        <div class="field">
+          <label for="student-name-input" data-i18n="studentName">Student Name</label>
+          <input id="student-name-input" type="text" required placeholder="Enter student full name" />
+        </div>
+        <div class="field">
+          <label for="student-area-input" data-i18n="studentAreaLabel">Area / Location</label>
+          <input id="student-area-input" type="text" list="area-suggestions" placeholder="e.g., North Zone" />
+          <datalist id="area-suggestions"></datalist>
+        </div>
+        <div class="field">
+          <label for="student-fee-input" data-i18n="monthlyFeeLabel">Monthly Fee (₹)</label>
+          <input id="student-fee-input" type="number" min="0" step="1" placeholder="e.g., 500" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" data-close-modal="modal-student" data-i18n="cancel">Cancel</button>
+          <button type="submit" class="btn-primary" data-i18n="save">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Custom Attendance Date Selector (Future dates locked) -->
+  <div id="modal-dates" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="addDateTitle">Add Custom Attendance Date(s)</h3>
+        <button class="icon-close" data-close-modal="modal-dates">✕</button>
+      </div>
+      <form id="form-dates" class="form-stack">
+        <div class="field">
+          <label for="custom-date-picker" data-i18n="pickDateLabel">Select a Date (up to today)</label>
+          <input id="custom-date-picker" type="date" />
+        </div>
+        <div class="field">
+          <label data-i18n="quickAddDaysLabel">Or quick-select days in this month (future dates locked):</label>
+          <div id="month-days-grid" class="days-picker-grid"></div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" data-close-modal="modal-dates" data-i18n="cancel">Cancel</button>
+          <button type="submit" class="btn-primary" data-i18n="addSelectedDates">Add Date(s)</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Add Holiday / Student Leave -->
+  <div id="modal-holiday" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="addHoliday">+ Add Entry</h3>
+        <button class="icon-close" data-close-modal="modal-holiday">✕</button>
+      </div>
+      <form id="form-holiday" class="form-stack">
+        <div class="field">
+          <label for="holiday-cat-input" data-i18n="holidayCategory">Category</label>
+          <select id="holiday-cat-input" class="select-input full-width">
+            <option value="teacher" data-i18n="holidayTeacher">Given by Teacher</option>
+            <option value="national_state" data-i18n="holidayNational">National &amp; State Holidays</option>
+            <option value="student_leave" data-i18n="holidayStudentLeave">Leave Taken by Student</option>
+          </select>
+        </div>
+        <div id="holiday-student-field" class="field hidden">
+          <label for="holiday-student-select" data-i18n="selectStudentLabel">Select Student</label>
+          <select id="holiday-student-select" class="select-input full-width"></select>
+        </div>
+        <div class="field">
+          <label for="holiday-title-input" data-i18n="holidayTitle">Reason / Holiday Title</label>
+          <input id="holiday-title-input" type="text" required placeholder="e.g., Festival / Personal Leave / Fever" />
+        </div>
+        <div class="field">
+          <label for="holiday-date-input" data-i18n="holidayDate">Date</label>
+          <input id="holiday-date-input" type="date" required />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" data-close-modal="modal-holiday" data-i18n="cancel">Cancel</button>
+          <button type="submit" class="btn-primary" data-i18n="save">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Contextual Bilingual App Guide -->
+  <div id="modal-guide" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card guide-modal">
+      <div class="modal-head">
+        <h3 id="guide-title">App Guide</h3>
+        <button class="icon-close" data-close-modal="modal-guide">✕</button>
+      </div>
+      <div id="guide-tabs" class="guide-tabs"></div>
+      <ol id="guide-steps" class="guide-steps"></ol>
+      <div class="modal-actions">
+        <button type="button" class="btn-primary" data-close-modal="modal-guide" data-i18n="close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
