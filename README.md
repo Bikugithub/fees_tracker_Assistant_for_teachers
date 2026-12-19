@@ -1,4 +1,4 @@
-# Schedule_and_fees_tracker_Assistant
+
 # Teacher Tracker (Teacher Assistant)
 
 A modern, responsive, bilingual (**English & বাংলা**) web application designed for private tutors and school teachers managing **Class 5 to Class 12** batches. Built with a refined Slate & Glass interface, cloud sync via **Supabase**, installable **PWA** support, and direct **PDF** reporting.
