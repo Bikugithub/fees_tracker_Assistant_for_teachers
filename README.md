@@ -3,7 +3,7 @@
 
 A modern, responsive, bilingual (**English & বাংলা**) web application designed for private tutors and school teachers managing **Class 5 to Class 12** batches. Built with a refined Slate & Glass interface, cloud sync via **Supabase**, installable **PWA** support, and direct **PDF** reporting.
 
-🔗 **Live App:** [https://bikugithub.github.io/Teacher_Assistant/](https://bikugithub.github.io/Teacher_Assistant/)
+🔗 **Live App:** [https://bikugithub.github.io/fees_tracker_Assistant_for_teachers/](https://bikugithub.github.io/fees_tracker_Assistant_for_teachers/)
 
 ---
 
