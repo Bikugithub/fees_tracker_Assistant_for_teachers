@@ -1495,8 +1495,48 @@ async function handleDeleteHoliday(holidayId) {
 }
 
 /* ==========================================================================
-   DIRECT PDF DOWNLOAD (NO CSV — CATEGORIZED BY AREA + TEACHER NAME + MONTH)
+   DIRECT PDF DOWNLOAD & NATIVE SHARE (FIXED FULL-PAGE RENDER — NO CLIPPING)
    ========================================================================== */
+function showPdfShareToast(pdfBlob, filename) {
+  const el = $("toast");
+  clearTimeout(showToast._timer);
+
+  let canNativeShare = false;
+  let pdfFile = null;
+  try {
+    pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
+    canNativeShare = !!(navigator.canShare && navigator.canShare({ files: [pdfFile] }));
+  } catch {}
+
+  if (canNativeShare && pdfFile) {
+    el.innerHTML = `<span>${escapeHtml(t("pdfReadyToast"))}</span>
+      <button id="btn-toast-share-pdf" type="button" style="margin-left:10px;padding:4px 12px;border-radius:999px;border:none;background:#6378F0;color:#fff;font-weight:700;font-size:0.8rem;cursor:pointer;">
+        ${state.lang === "bn" ? "শেয়ার করুন" : "Share PDF"}
+      </button>`;
+    el.classList.remove("hidden");
+
+    const shareBtn = $("btn-toast-share-pdf");
+    if (shareBtn) {
+      shareBtn.addEventListener("click", async () => {
+        try {
+          await navigator.share({
+            files: [pdfFile],
+            title: filename.replace(/\.pdf$/i, ""),
+            text: `${t("appName")} — ${filename}`
+          });
+        } catch (err) {
+          if (err && err.name !== "AbortError") {
+            showToast("Share cancelled or unsupported on this browser.");
+          }
+        }
+      });
+    }
+    showToast._timer = setTimeout(() => el.classList.add("hidden"), 9000);
+  } else {
+    showToast(t("pdfReadyToast"));
+  }
+}
+
 async function generateDirectPdf(reportHtml, filename) {
   if (typeof window.html2pdf === "undefined") {
     showToast("PDF engine still loading, please try again in 2 seconds.");
@@ -1505,31 +1545,78 @@ async function generateDirectPdf(reportHtml, filename) {
 
   showToast(t("generatingPdf"));
 
-  const host = document.createElement("div");
-  host.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.6);display:grid;place-items:center;overflow:auto;padding:16px;";
+  // Save current scroll and reset to top-left so html2canvas NEVER clips on mobile
+  const prevScrollX = window.scrollX;
+  const prevScrollY = window.scrollY;
+  window.scrollTo(0, 0);
+
   const sheet = document.createElement("div");
-  sheet.style.cssText = "width:760px;background:#ffffff;color:#0f172a;padding:26px 28px;border-radius:8px;font-family:'Inter','Noto Sans Bengali',sans-serif;line-height:1.45;";
+  sheet.style.cssText = [
+    "position:absolute",
+    "top:0",
+    "left:0",
+    "width:1040px",
+    "background:#ffffff",
+    "color:#0f172a",
+    "padding:24px 28px",
+    "z-index:99999",
+    "box-sizing:border-box",
+    "font-family:'Inter','Noto Sans Bengali',sans-serif",
+    "line-height:1.45"
+  ].join(";");
   sheet.innerHTML = reportHtml;
-  host.appendChild(sheet);
-  document.body.appendChild(host);
+  document.body.appendChild(sheet);
 
   try {
-    await window.html2pdf()
+    if (document.fonts && document.fonts.ready) {
+      await document.fonts.ready;
+    }
+    await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 120)));
+
+    const contentHeight = Math.ceil(sheet.scrollHeight) + 24;
+
+    const pdfBlob = await window.html2pdf()
       .set({
-        margin: [10, 8, 10, 8],
+        margin: [8, 8, 8, 8],
         filename,
         image: { type: "jpeg", quality: 0.96 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff" },
+        pagebreak: { mode: ["css", "legacy"], avoid: ["tr"] },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: "#ffffff",
+          scrollX: 0,
+          scrollY: 0,
+          x: 0,
+          y: 0,
+          width: 1040,
+          height: contentHeight,
+          windowWidth: 1040,
+          windowHeight: contentHeight
+        },
         jsPDF: { unit: "mm", format: "a4", orientation: "landscape" }
       })
       .from(sheet)
-      .save();
-    showToast(t("pdfReadyToast"));
+      .outputPdf("blob");
+
+    // Trigger direct PDF download
+    const blobUrl = URL.createObjectURL(pdfBlob);
+    const link = document.createElement("a");
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+
+    // Show interactive Share PDF option on mobile devices
+    showPdfShareToast(pdfBlob, filename);
   } catch (err) {
     console.error(err);
     showToast("Could not generate PDF.");
   } finally {
-    document.body.removeChild(host);
+    document.body.removeChild(sheet);
+    window.scrollTo(prevScrollX, prevScrollY);
   }
 }
 
@@ -1548,13 +1635,20 @@ function downloadAttendancePdf() {
   const teacherName = state.profile?.full_name || state.user?.email || "Teacher";
   const monthName = TRANSLATIONS[state.lang].monthsFull[state.attMonth - 1];
   const list = getFilteredStudents();
-  const grouped = groupStudentsByArea(list);
 
+  if (!list.length) {
+    showToast(t("noStudents"));
+    return;
+  }
+
+  const grouped = groupStudentsByArea(list);
   const areaLine = state.activeArea === "ALL"
     ? (state.profile?.area_covered || "")
     : (state.activeArea === "__NONE__" ? t("unassignedArea") : state.activeArea);
 
-  const dateHeaders = state.customDates.map((d) => `<th style="border:1px solid #cbd5e1;padding:6px 4px;background:#f1f5f9;">${d}</th>`).join("");
+  const dateHeaders = state.customDates
+    .map((d) => `<th style="border:1px solid #cbd5e1;padding:6px 4px;background:#f1f5f9;color:#0f172a;">${d}</th>`)
+    .join("");
 
   let sectionsHtml = "";
   Object.entries(grouped).forEach(([areaName, students]) => {
@@ -1569,12 +1663,12 @@ function downloadAttendancePdf() {
         const bg = st === "present" ? "#dcfce7" : st === "absent" ? "#fee2e2" : "#ffffff";
         const col = st === "present" ? "#15803d" : st === "absent" ? "#b91c1c" : "#94a3b8";
         const txt = st === "present" ? "P" : st === "absent" ? "A" : "–";
-        return `<td style="border:1px solid #cbd5e1;padding:5px 4px;text-align:center;background:${bg};color:${col};font-weight:700;">${txt}</td>`;
+        return `<td style="border:1px solid #cbd5e1;padding:6px 4px;text-align:center;background:${bg};color:${col};font-weight:700;">${txt}</td>`;
       }).join("");
 
       rows += `<tr>
-        <td style="border:1px solid #cbd5e1;padding:6px 8px;">${idx + 1}</td>
-        <td style="border:1px solid #cbd5e1;padding:6px 8px;font-weight:600;">${escapeHtml(s.displayName)}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:center;color:#334155;">${idx + 1}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px 8px;font-weight:600;color:#0f172a;">${escapeHtml(s.displayName)}</td>
         ${cells}
         <td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:center;font-weight:700;color:#15803d;">${present}</td>
         <td style="border:1px solid #cbd5e1;padding:6px 8px;text-align:center;font-weight:700;color:#b91c1c;">${absent}</td>
@@ -1583,17 +1677,17 @@ function downloadAttendancePdf() {
 
     sectionsHtml += `
       <div style="margin-top:16px;">
-        <div style="font-size:13px;font-weight:700;color:#334155;background:#e2e8f0;padding:5px 10px;border-radius:4px;margin-bottom:6px;">
+        <div style="font-size:13px;font-weight:700;color:#1e293b;background:#e2e8f0;padding:6px 10px;border-radius:4px;margin-bottom:6px;">
           ${t("areaCovered")}: ${escapeHtml(areaName)} (${students.length})
         </div>
-        <table style="width:100%;border-collapse:collapse;font-size:11px;">
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
           <thead>
             <tr>
-              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;width:28px;">#</th>
-              <th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;text-align:left;">${t("studentName")}</th>
+              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;color:#0f172a;width:32px;">#</th>
+              <th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;color:#0f172a;text-align:left;">${t("studentName")}</th>
               ${dateHeaders}
-              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;">P</th>
-              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;">A</th>
+              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;color:#15803d;">P</th>
+              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;color:#b91c1c;">A</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -1602,16 +1696,16 @@ function downloadAttendancePdf() {
   });
 
   const html = `
-    <div style="border-bottom:2px solid #4f63d8;padding-bottom:10px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-end;">
+    <div style="border-bottom:2px solid #4f63d8;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;">
       <div>
-        <div style="font-size:20px;font-weight:700;color:#0f172a;">${escapeHtml(teacherName)}</div>
-        <div style="font-size:12px;color:#475569;margin-top:2px;">
+        <div style="font-size:22px;font-weight:700;color:#0f172a;">${escapeHtml(teacherName)}</div>
+        <div style="font-size:13px;color:#475569;margin-top:2px;">
           ${escapeHtml(activeClass?.label || "")} ${areaLine ? " · " + escapeHtml(areaLine) : ""}
         </div>
       </div>
       <div style="text-align:right;">
-        <div style="font-size:15px;font-weight:700;color:#4f63d8;">${t("tabAttendance")} — ${monthName} ${state.attYear}</div>
-        <div style="font-size:11px;color:#64748b;">Total Days Tracked: ${state.customDates.length}</div>
+        <div style="font-size:16px;font-weight:700;color:#4f63d8;">${t("tabAttendance")} — ${monthName} ${state.attYear}</div>
+        <div style="font-size:12px;color:#64748b;">Total Days Tracked: ${state.customDates.length} · ${t("studentsCount")}: ${list.length}</div>
       </div>
     </div>
     ${sectionsHtml}
@@ -1627,21 +1721,30 @@ function downloadFeesPdf() {
   const monthsShort = TRANSLATIONS[state.lang].monthsShort;
   const currentMonthName = TRANSLATIONS[state.lang].monthsFull[new Date().getMonth()];
   const list = getFilteredStudents();
-  const grouped = groupStudentsByArea(list);
 
+  if (!list.length) {
+    showToast(t("noStudents"));
+    return;
+  }
+
+  const grouped = groupStudentsByArea(list);
   const areaLine = state.activeArea === "ALL"
     ? (state.profile?.area_covered || "")
     : (state.activeArea === "__NONE__" ? t("unassignedArea") : state.activeArea);
 
-  const monthHeaders = monthsShort.map((m) => `<th style="border:1px solid #cbd5e1;padding:5px 3px;background:#f1f5f9;">${m}</th>`).join("");
+  const monthHeaders = monthsShort
+    .map((m) => `<th style="border:1px solid #cbd5e1;padding:6px 3px;background:#f1f5f9;color:#0f172a;">${m}</th>`)
+    .join("");
 
   let grandCollected = 0;
   let grandDue = 0;
+  const grandMonthCollected = new Array(12).fill(0);
   let sectionsHtml = "";
 
   Object.entries(grouped).forEach(([areaName, students]) => {
     let areaCollected = 0;
     let areaDue = 0;
+    const areaMonthCollected = new Array(12).fill(0);
     let rows = "";
 
     students.forEach((s, idx) => {
@@ -1651,12 +1754,16 @@ function downloadFeesPdf() {
 
       const cells = monthsShort.map((_, i) => {
         const st = state.feeMap[`${s.id}_${i + 1}`] || "";
-        if (st === "paid") sPaid += rate;
+        if (st === "paid") {
+          sPaid += rate;
+          areaMonthCollected[i] += rate;
+          grandMonthCollected[i] += rate;
+        }
         if (st === "due") sDue += rate;
         const bg = st === "paid" ? "#dcfce7" : st === "due" ? "#fee2e2" : "#ffffff";
         const col = st === "paid" ? "#15803d" : st === "due" ? "#b91c1c" : "#94a3b8";
         const txt = st === "paid" ? "✓" : st === "due" ? "Due" : "–";
-        return `<td style="border:1px solid #cbd5e1;padding:5px 3px;text-align:center;background:${bg};color:${col};font-weight:700;">${txt}</td>`;
+        return `<td style="border:1px solid #cbd5e1;padding:6px 3px;text-align:center;background:${bg};color:${col};font-weight:700;">${txt}</td>`;
       }).join("");
 
       areaCollected += sPaid;
@@ -1665,30 +1772,41 @@ function downloadFeesPdf() {
       grandDue += sDue;
 
       rows += `<tr>
-        <td style="border:1px solid #cbd5e1;padding:5px 6px;">${idx + 1}</td>
-        <td style="border:1px solid #cbd5e1;padding:5px 6px;font-weight:600;">${escapeHtml(s.displayName)}</td>
-        <td style="border:1px solid #cbd5e1;padding:5px 6px;text-align:right;">₹${rate}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px;text-align:center;color:#334155;">${idx + 1}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px 8px;font-weight:600;color:#0f172a;">${escapeHtml(s.displayName)}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;color:#334155;">₹${rate}</td>
         ${cells}
-        <td style="border:1px solid #cbd5e1;padding:5px 6px;text-align:right;font-weight:700;color:#15803d;">₹${sPaid}</td>
-        <td style="border:1px solid #cbd5e1;padding:5px 6px;text-align:right;font-weight:700;color:#b91c1c;">₹${sDue}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;font-weight:700;color:#15803d;">₹${sPaid}</td>
+        <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;font-weight:700;color:#b91c1c;">₹${sDue}</td>
       </tr>`;
     });
 
+    const areaMonthTotalsCells = areaMonthCollected
+      .map((amt) => `<td style="border:1px solid #cbd5e1;padding:5px 2px;text-align:center;font-weight:700;color:#15803d;background:#f8fafc;">₹${amt}</td>`)
+      .join("");
+
+    rows += `<tr>
+      <td colspan="3" style="border:1px solid #cbd5e1;padding:6px 8px;font-weight:700;background:#f8fafc;color:#0f172a;">${t("monthCollected")}</td>
+      ${areaMonthTotalsCells}
+      <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;font-weight:700;color:#15803d;background:#f8fafc;">₹${areaCollected}</td>
+      <td style="border:1px solid #cbd5e1;padding:6px;text-align:right;font-weight:700;color:#b91c1c;background:#f8fafc;">₹${areaDue}</td>
+    </tr>`;
+
     sectionsHtml += `
-      <div style="margin-top:14px;">
-        <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:#334155;background:#e2e8f0;padding:5px 10px;border-radius:4px;margin-bottom:6px;">
+      <div style="margin-top:16px;">
+        <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#1e293b;background:#e2e8f0;padding:6px 10px;border-radius:4px;margin-bottom:6px;">
           <span>${t("areaCovered")}: ${escapeHtml(areaName)} (${students.length})</span>
           <span>Collected: ₹${areaCollected} · Due: ₹${areaDue}</span>
         </div>
-        <table style="width:100%;border-collapse:collapse;font-size:10.5px;">
+        <table style="width:100%;border-collapse:collapse;font-size:11.5px;">
           <thead>
             <tr>
-              <th style="border:1px solid #cbd5e1;padding:5px;background:#f1f5f9;width:24px;">#</th>
-              <th style="border:1px solid #cbd5e1;padding:5px 6px;background:#f1f5f9;text-align:left;">${t("studentName")}</th>
-              <th style="border:1px solid #cbd5e1;padding:5px;background:#f1f5f9;">Fee</th>
+              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;color:#0f172a;width:28px;">#</th>
+              <th style="border:1px solid #cbd5e1;padding:6px 8px;background:#f1f5f9;color:#0f172a;text-align:left;">${t("studentName")}</th>
+              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;color:#0f172a;">Fee</th>
               ${monthHeaders}
-              <th style="border:1px solid #cbd5e1;padding:5px;background:#f1f5f9;">Paid</th>
-              <th style="border:1px solid #cbd5e1;padding:5px;background:#f1f5f9;">Due</th>
+              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;color:#15803d;">Paid</th>
+              <th style="border:1px solid #cbd5e1;padding:6px;background:#f1f5f9;color:#b91c1c;">Due</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -1697,16 +1815,16 @@ function downloadFeesPdf() {
   });
 
   const html = `
-    <div style="border-bottom:2px solid #4f63d8;padding-bottom:10px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-end;">
+    <div style="border-bottom:2px solid #4f63d8;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-end;">
       <div>
-        <div style="font-size:20px;font-weight:700;color:#0f172a;">${escapeHtml(teacherName)}</div>
-        <div style="font-size:12px;color:#475569;margin-top:2px;">
+        <div style="font-size:22px;font-weight:700;color:#0f172a;">${escapeHtml(teacherName)}</div>
+        <div style="font-size:13px;color:#475569;margin-top:2px;">
           ${escapeHtml(activeClass?.label || "")} ${areaLine ? " · " + escapeHtml(areaLine) : ""}
         </div>
       </div>
       <div style="text-align:right;">
-        <div style="font-size:15px;font-weight:700;color:#4f63d8;">${t("tabFees")} — ${currentMonthName} ${state.feeYear}</div>
-        <div style="font-size:12px;font-weight:700;color:#15803d;">Total Collected: ₹${grandCollected} <span style="color:#b91c1c;margin-left:8px;">Total Due: ₹${grandDue}</span></div>
+        <div style="font-size:16px;font-weight:700;color:#4f63d8;">${t("tabFees")} — ${currentMonthName} ${state.feeYear}</div>
+        <div style="font-size:13px;font-weight:700;color:#15803d;">Total Collected: ₹${grandCollected} <span style="color:#b91c1c;margin-left:10px;">Total Due: ₹${grandDue}</span></div>
       </div>
     </div>
     ${sectionsHtml}
